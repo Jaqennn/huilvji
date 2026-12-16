@@ -1,0 +1,22 @@
+[package]
+name = "huilvji"
+version = "0.1.0"
+edition = "2021"
+description = "汇率计 - 轻量级 Windows 10 原生桌面汇率换算工具"
+build = "build.rs"
+
+[dependencies]
+eframe = "0.31.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+ureq = { version = "2.12.1", default-features = false, features = ["tls", "json"] }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

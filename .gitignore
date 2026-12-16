@@ -1,0 +1,5 @@
+/target
+/dist
+config.json
+rates_cache.json
+*.tmp
