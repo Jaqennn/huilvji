@@ -1,5 +1,29 @@
-/target
-/dist
+# Rust build outputs
+/target/
+/dist/
+
+# Local Cargo mirror/override configs (never commit to avoid breaking CI)
+/.cargo/config.toml
+/.cargo/config
+
+# Runtime portable config & cache files
 config.json
 rates_cache.json
 *.tmp
+
+# Local release/packaging scratch artifacts
+*.zip
+*.sha256
+body.md
+
+# IDE & editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini

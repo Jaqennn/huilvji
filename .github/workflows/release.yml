@@ -1,0 +1,194 @@
+name: Release
+
+# 在 Windows (x86_64) 上执行单测、编译发布版并打包为固定资产名 huilvji-windows-x64.zip
+#（内含绿色单文件 汇率计.exe），自动从根目录 CHANGELOG.md 提取对应版本的中文更新日志并附带 SHA-256。
+# 触发方式：
+#   1. 推送 v* Tag（如 v0.1.0，需与 Cargo.toml 版本一致）
+#   2. Build 工作流在 main 上全绿且提交信息以 "release:" 开头时自动触发
+#   3. 手动运行（Actions → Release → Run workflow，支持 dry_run 仅演练不发布）
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "仅测试与打包，不发布 GitHub Release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       startsWith(github.event.workflow_run.head_commit.message, 'release:'))
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate version and Chinese changelog
+        id: meta
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+
+          python tools/extract_changelog.py --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $version = (python -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['package']['version'])").Trim()
+          if ($LASTEXITCODE -ne 0 -or -not $version) {
+            Write-Output "::error::无法从 Cargo.toml 读取 [package].version"
+            exit 1
+          }
+
+          $tag = "v$version"
+          $asset = "huilvji-windows-x64.zip"
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "asset=$asset" >> $env:GITHUB_OUTPUT
+
+          if ($env:EVENT_NAME -eq "push") {
+            if ($env:REF_NAME -ne $tag) {
+              Write-Output "::error::推送的 Tag ($env:REF_NAME) 与 Cargo.toml 版本 ($tag) 不一致"
+              exit 1
+            }
+            if ($env:DRY_RUN -ne "true") {
+              gh release view $tag 2>&1 | Out-Null
+              if ($LASTEXITCODE -eq 0) {
+                Write-Output "::error::GitHub Release $tag 已存在，请先升级版本号"
+                exit 1
+              }
+            }
+          } elseif ($env:DRY_RUN -ne "true") {
+            git rev-parse -q --verify "refs/tags/$tag" 2>&1 | Out-Null
+            if ($LASTEXITCODE -eq 0) {
+              Write-Output "::error::Tag $tag 已存在，请先升级 Cargo.toml 中的版本号"
+              exit 1
+            }
+          }
+
+          python tools/extract_changelog.py CHANGELOG.md $version `
+            --app-name "汇率计" `
+            --repo $env:GITHUB_REPOSITORY `
+            --asset $asset `
+            --upgrade-note "解压后直接替换 汇率计.exe 即可，自动保留原有配置与缓存。" `
+            --output "$env:RUNNER_TEMP\release-notes-check.md"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Write-Host "Validated release metadata: 汇率计 $version ($tag) -> $asset"
+          exit 0
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run unit tests
+        run: |
+          cargo test --locked --verbose
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build release binary
+        run: |
+          cargo build --release --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package release archive and compute SHA-256
+        env:
+          ASSET: ${{ steps.meta.outputs.asset }}
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -Path "target/x86_64-pc-windows-msvc/release/huilvji.exe" -Destination "dist/汇率计.exe" -Force
+          $zipPath = "dist/$env:ASSET"
+          python -c "import os, zipfile; p = os.path.join('dist', os.environ['ASSET']); zf = zipfile.ZipFile(p, 'w', zipfile.ZIP_DEFLATED, compresslevel=9); zf.write('dist/汇率计.exe', arcname='汇率计.exe'); assert zf.testzip() is None; zf.close()"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $sha = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
+          Set-Content -Path "$zipPath.sha256" -Value $sha -NoNewline -Encoding utf8
+          $exeSize = (Get-Item "dist/汇率计.exe").Length
+          $zipSize = (Get-Item $zipPath).Length
+          Write-Host "Packaged 汇率计.exe ($exeSize bytes) -> $zipPath ($zipSize bytes)"
+          Write-Host "SHA-256 ($env:ASSET): $sha"
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: huilvji-windows-x64-release
+          path: |
+            dist/${{ steps.meta.outputs.asset }}
+            dist/${{ steps.meta.outputs.asset }}.sha256
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          ASSET: ${{ steps.meta.outputs.asset }}
+        run: |
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $zipPath = "dist/$env:ASSET"
+          $shaPath = "$zipPath.sha256"
+
+          python tools/extract_changelog.py CHANGELOG.md $env:VERSION `
+            --app-name "汇率计" `
+            --repo $env:GITHUB_REPOSITORY `
+            --asset $env:ASSET `
+            --upgrade-note "解压后直接替换 汇率计.exe 即可，自动保留原有配置与缓存。" `
+            --sha256-file $shaPath `
+            --output "$env:RUNNER_TEMP\release-body.md"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          if ($env:EVENT_NAME -eq "push") {
+            gh release create $env:TAG $zipPath `
+              --verify-tag `
+              --title "汇率计 $env:VERSION" `
+              --notes-file "$env:RUNNER_TEMP\release-body.md"
+          } else {
+            $headSha = (git rev-parse HEAD).Trim()
+            gh release create $env:TAG $zipPath `
+              --target $headSha `
+              --title "汇率计 $env:VERSION" `
+              --notes-file "$env:RUNNER_TEMP\release-body.md"
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

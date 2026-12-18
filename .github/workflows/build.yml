@@ -1,0 +1,69 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    name: Build Windows x64
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Self-test changelog extractor
+        run: |
+          python tools/extract_changelog.py --self-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run unit tests
+        run: |
+          cargo test --locked --verbose
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build release binary
+        run: |
+          cargo build --release --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package huilvji-windows-x64.zip
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item -Path "target/x86_64-pc-windows-msvc/release/huilvji.exe" -Destination "dist/汇率计.exe" -Force
+          python -c "import zipfile; zf = zipfile.ZipFile('dist/huilvji-windows-x64.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=9); zf.write('dist/汇率计.exe', arcname='汇率计.exe'); assert zf.testzip() is None; zf.close()"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $sha = (Get-FileHash "dist/huilvji-windows-x64.zip" -Algorithm SHA256).Hash.ToLower()
+          Get-Item "dist/汇率计.exe", "dist/huilvji-windows-x64.zip" | Select-Object Name, Length
+          Write-Host "SHA-256: $sha"
+
+      - name: Upload Windows build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: huilvji-windows-x64
+          path: dist/huilvji-windows-x64.zip
+          if-no-files-found: error

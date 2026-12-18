@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 下载与使用说明 / Download & Usage
+    url: https://github.com/Jaqennn/huilvji#下载与使用
+    about: 下载方式、便携配置与编译说明 / Download, portable config, and build instructions
+  - name: 常见问题 / FAQ
+    url: https://github.com/Jaqennn/huilvji#常见问题
+    about: 高频问题与支持边界 / Common questions and supported environments

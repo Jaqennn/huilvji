@@ -2,7 +2,9 @@
 name = "huilvji"
 version = "0.1.0"
 edition = "2021"
-description = "汇率计 - 轻量级 Windows 10 原生桌面汇率换算工具"
+license = "MIT"
+repository = "https://github.com/Jaqennn/huilvji"
+description = "汇率计 - 轻量级 Windows 原生桌面汇率换算工具"
 build = "build.rs"
 
 [dependencies]

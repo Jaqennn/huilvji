@@ -1,0 +1,42 @@
+name: 问题反馈 / Bug report
+description: 功能异常、显示问题、崩溃或汇率同步异常 / Failures, UI issues, crashes, or rate sync bugs
+title: "[问题] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先查看 [常见问题](https://github.com/Jaqennn/huilvji#常见问题) 与 [支持的环境](https://github.com/Jaqennn/huilvji#支持的环境与已实测清单)。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 发生了什么与复现步骤 / What happened & steps to reproduce
+      description: 出错前做了什么、看到了什么、本来应该怎样；如涉及界面显示问题建议附截图 / What you did, saw, and expected; screenshots help
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 系统与显示环境 / OS & display scale
+      placeholder: Windows 11 24H2 x64，150% DPI 缩放
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 软件版本 / App version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: 出现频率 / Frequency
+      options:
+        - 每次必现 / Always
+        - 偶尔出现 / Sometimes
+        - 仅发生过一次 / Once
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息（可选）/ Additional context (optional)
+      description: 例如运行目录（是否只读）、网络代理情况、状态栏显示文字等；请勿贴出敏感隐私信息
